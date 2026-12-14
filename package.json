@@ -1,0 +1,8 @@
+{
+  "name": "railcraft-shop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runtime project for the railcraft EverShop image; @evershop/evershop is added at build time.",
+  "type": "module",
+  "license": "GPL-3.0"
+}

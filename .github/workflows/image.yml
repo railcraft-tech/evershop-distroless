@@ -1,0 +1,120 @@
+# Builds the image from Dockerfile with VERSION as --build-arg, smoke-tests it
+# (tests/smoke.sh) and publishes it to ghcr.io/<owner>/<repo>.
+#
+# Tags: every dot-prefix of VERSION plus latest, e.g. 1.5 -> 1, 1.5, latest;
+# 2.4.0 -> 2, 2.4, 2.4.0, latest.
+#
+# Every push and pull request is built and tested; only main publishes
+# (push, weekly schedule, manual run). The weekly run rebuilds without cache
+# and overwrites the same tags, so base-image fixes reach the image.
+#
+# This file is identical in every railcraft-tech/*-distroless repository;
+# image-specific checks live in tests/smoke.sh.
+name: image
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      # Re-enabling the workflow keeps the weekly schedule alive
+      # (GitHub disables schedules after 60 days without repository activity).
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read VERSION
+        id: version
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          if [[ ! $v =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error file=VERSION::VERSION '$v' must look like N, N.N or N.N.N"
+            exit 1
+          fi
+          tags="type=raw,value=latest"
+          prefix=""
+          IFS=. read -ra parts <<< "$v"
+          for part in "${parts[@]}"; do
+            prefix=${prefix:+$prefix.}$part
+            tags+=$'\n'"type=raw,value=$prefix"
+          done
+          {
+            echo "version=$v"
+            echo "tags<<EOF"
+            echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "version $v, tags: $(echo "$tags" | sed 's/^type=raw,value=//' | tr '\n' ' ')"
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: ${{ steps.version.outputs.tags }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:test
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        run: tests/smoke.sh "$IMAGE:test" "${{ steps.version.outputs.version }}"
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same inputs as the test build: the layers come from the cache.
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+
+      - name: Keep the weekly schedule enabled
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/image.yml/enable"
