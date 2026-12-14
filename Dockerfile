@@ -9,7 +9,7 @@
 #   podman build --build-arg VERSION=$(cat VERSION) -t evershop-distroless .
 ARG VERSION
 
-FROM docker.io/library/node:22.22-trixie-slim AS build
+FROM docker.io/library/node:22.24-trixie-slim AS build
 ARG VERSION
 WORKDIR /app
 COPY package.json ./
