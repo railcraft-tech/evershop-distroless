@@ -5,7 +5,12 @@ updates:
     schedule:
       interval: weekly
   # FROM lines with a fixed tag; images selected by VERSION are bumped by hand.
+  # Major versions are bumped by hand too: the Node.js builder must stay on the
+  # major of the distroless runtime (nodejs22).
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
