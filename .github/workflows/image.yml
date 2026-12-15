@@ -101,13 +101,16 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Same inputs as the test build: the layers come from the cache.
+      # Docker media types and no provenance attestation (which would force an
+      # OCI index): podman ignores HEALTHCHECK in OCI images.
       - name: Publish
         if: env.PUBLISH == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
-          push: true
+          outputs: type=registry,oci-mediatypes=false
+          provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ steps.version.outputs.version }}

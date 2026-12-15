@@ -16,8 +16,12 @@ podman pull ghcr.io/railcraft-tech/evershop-distroless:2.4.0
 - Configure it with EverShop's environment variables (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`,
   `DB_PASSWORD`, `DB_SSLMODE`, `JWT_*_SECRET`, …); it needs PostgreSQL.
 - Uploads go to `/app/media` — mount a volume there.
-- No shell and no curl: a health check can use node, e.g.
-  `/nodejs/bin/node -e "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"`.
+- Built-in `HEALTHCHECK`: `/usr/local/bin/healthcheck`, a static Go binary
+  ([`healthcheck/`](healthcheck/), built and tested in its own stage) that sends `GET
+  http://127.0.0.1:3000/` and is healthy below status 500 (every 30 s, 60 s start period).
+  Options: `-url`, `-timeout`. There is no shell, so do not define a health check in compose —
+  podman-compose up to 1.3.x wraps even `CMD` checks in `/bin/sh -c`. Images are published with
+  Docker media types because podman ignores `HEALTHCHECK` in OCI images.
 
 ## Tags
 
